@@ -1,0 +1,63 @@
+# ANSUT RADAR (ansut-lens) — quality gate Azure DevOps (pipeline `ansut-lens-quality`).
+# Modèle : mission-maestro/azure-pipelines.yml (maestro-quality, pipeline n° 44).
+# GitHub héberge le code ; Azure Pipelines est le seul moteur CI. Le workflow
+# .github/workflows/citation-tests.yml reste en place tant que ce pipeline n'est pas vérifié.
+#
+# Installation depuis package-lock.json (registre npm public) : bun.lock / bun.lockb
+# générés par Lovable pointent vers le cache npm privé de Lovable, inaccessible ici.
+trigger:
+  branches:
+    include:
+      - main
+pr:
+  branches:
+    include:
+      - main
+
+name: ansut-lens-quality-$(Date:yyyyMMdd)$(Rev:.r)
+
+pool:
+  vmImage: ubuntu-22.04
+
+variables:
+  CI: 'true'
+
+jobs:
+  - job: quality
+    displayName: 'TypeScript, lint, tests, build, E2E citations'
+    timeoutInMinutes: 25
+    steps:
+      - checkout: self
+        clean: true
+
+      - task: NodeTool@0
+        displayName: 'Node.js 22'
+        inputs:
+          versionSpec: '22.x'
+
+      - bash: npm ci --no-audit --no-fund
+        displayName: 'Install locked dependencies (package-lock.json)'
+
+      - bash: |
+          set -euo pipefail
+          npx tsc --noEmit -p tsconfig.app.json
+          npx tsc --noEmit -p tsconfig.node.json
+        displayName: 'TypeScript'
+
+      # Dette existante : ~195 erreurs ESLint dans le code actuel. Étape visible mais non
+      # bloquante (run « partiellement réussi ») tant que la dette n'est pas résorbée.
+      - bash: npm run lint
+        displayName: 'ESLint (non bloquant — dette existante)'
+        continueOnError: true
+
+      - bash: npx vitest run
+        displayName: 'Unit tests (Vitest, toutes suites)'
+
+      - bash: npm run build
+        displayName: 'Production build'
+
+      - bash: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          npx playwright test e2e/citations-broken.spec.ts --reporter=list
+        displayName: 'E2E citations (Playwright)'
